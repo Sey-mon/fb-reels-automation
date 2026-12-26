@@ -152,7 +152,7 @@ function assembleReel(jobDir, keepTemp = false) {
       args.push("-stream_loop", "-1", "-i", bgmPath);
     }
 
-    const vfFilters = [];
+    const vfFilters = ["fade=t=in:st=0:d=0.3"];
     if (fs.existsSync(captionsPath)) {
       const escapedAss = escapeFilterPath(captionsPath);
       vfFilters.push(`ass='${escapedAss}':fontsdir='/usr/share/fonts'`);
@@ -173,7 +173,7 @@ function assembleReel(jobDir, keepTemp = false) {
 
     args.push(
       "-t", totalDuration.toFixed(3),
-      "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
       "-movflags", "+faststart",
       outputPath
@@ -191,22 +191,32 @@ function assembleReel(jobDir, keepTemp = false) {
 function parseArgs(argv) {
   let jobDir = null;
   let keepTemp = false;
+  let cleanupScenes = false;
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--job-dir" && argv[i + 1]) {
       jobDir = argv[++i];
     } else if (argv[i] === "--keep-temp") {
       keepTemp = true;
+    } else if (argv[i] === "--cleanup-scenes") {
+      cleanupScenes = true;
     }
   }
   if (!jobDir) {
     throw new Error("Missing required --job-dir argument");
   }
-  return { jobDir, keepTemp };
+  return { jobDir, keepTemp, cleanupScenes };
 }
 
 try {
-  const { jobDir, keepTemp } = parseArgs(process.argv);
+  const { jobDir, keepTemp, cleanupScenes } = parseArgs(process.argv);
   const out = assembleReel(jobDir, keepTemp);
+  if (cleanupScenes) {
+    for (const file of fs.readdirSync(jobDir)) {
+      if (file.startsWith("scene_")) {
+        fs.rmSync(path.join(jobDir, file), { force: true });
+      }
+    }
+  }
   console.log(out);
 } catch (err) {
   console.error(`ERROR: ${err.message}`);

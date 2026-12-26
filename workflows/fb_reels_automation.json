@@ -132,7 +132,10 @@
       "name": "Generate Script & Scenes",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [880, -80]
+      "position": [880, -80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -184,11 +187,14 @@
       "name": "Pixabay Search Video (Free)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [2200, -80]
+      "position": [2200, -80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all();\nconst scenes = $('Split Out Scenes').all();\n\nreturn items.map((item, i) => {\n  const hits = item.json.hits || [];\n  if (hits.length === 0) {\n    throw new Error(`No Pixabay video found for query: ${scenes[i].json.search_query}`);\n  }\n  const vids = hits[0].videos || {};\n  const chosen = vids.medium?.url ? vids.medium : (vids.large?.url ? vids.large : vids.small);\n  if (!chosen?.url) {\n    throw new Error(`No downloadable video URL for query: ${scenes[i].json.search_query}`);\n  }\n  return {\n    json: {\n      scene_index: scenes[i].json.scene_index,\n      job_dir: scenes[i].json.job_dir,\n      video_url: chosen.url\n    }\n  };\n});"
+        "jsCode": "const items = $input.all();\nconst scenes = $('Split Out Scenes').all();\n\n// Collect all valid video URLs across scenes as fallbacks if any single query returns 0 hits\nconst fallbackUrls = [];\nfor (const item of items) {\n  for (const hit of (item.json.hits || [])) {\n    const v = hit.videos || {};\n    const chosen = v.medium?.url ? v.medium : (v.large?.url ? v.large : v.small);\n    if (chosen?.url) fallbackUrls.push(chosen.url);\n  }\n}\n\nif (fallbackUrls.length === 0) {\n  throw new Error('No Pixabay videos found for any scene in this Reel.');\n}\n\nreturn items.map((item, i) => {\n  const hits = item.json.hits || [];\n  let url = null;\n  if (hits.length > 0) {\n    const pick = hits[i % hits.length];\n    const v = pick.videos || {};\n    const chosen = v.medium?.url ? v.medium : (v.large?.url ? v.large : v.small);\n    url = chosen?.url || null;\n  }\n  return {\n    json: {\n      scene_index: scenes[i].json.scene_index,\n      job_dir: scenes[i].json.job_dir,\n      video_url: url || fallbackUrls[i % fallbackUrls.length]\n    }\n  };\n});"
       },
       "id": "a1b2c3d4-0012-4000-8000-000000000012",
       "name": "Pick Video URL",
@@ -240,7 +246,7 @@
     },
     {
       "parameters": {
-        "command": "=node /scripts/render_reel.mjs --job-dir \"{{ $('Parse Script JSON').item.json.job_dir }}\""
+        "command": "=node /scripts/render_reel.mjs --job-dir \"{{ $('Parse Script JSON').item.json.job_dir }}\" --cleanup-scenes"
       },
       "id": "a1b2c3d4-0016-4000-8000-000000000016",
       "name": "Render Reel (FFmpeg)",
